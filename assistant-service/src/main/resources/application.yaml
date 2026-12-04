@@ -1,0 +1,16 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: assistant-service
+  ai:
+    openai:
+      api-key: ${AI_API_KEY:dummy-key-for-now}
+      base-url: https://generativelanguage.googleapis.com/v1beta/openai
+      chat:
+        options:
+          model: ${AI_MODEL:gemini-2.5-flash}
+
+app:
+  internal-key: ${INTERNAL_API_KEY:dev-internal-secret-key}
