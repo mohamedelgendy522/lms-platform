@@ -1,5 +1,10 @@
 package com.example.lmsservice.cohort.service;
 
+import com.example.lmsservice.assignment.entity.Assignment;
+import com.example.lmsservice.assignment.entity.Submission;
+import com.example.lmsservice.assignment.entity.SubmissionStatus;
+import com.example.lmsservice.assignment.repository.AssignmentRepository;
+import com.example.lmsservice.assignment.repository.SubmissionRepository;
 import com.example.lmsservice.certificate.dto.CertificateResponse;
 import com.example.lmsservice.certificate.entity.Certificate;
 import com.example.lmsservice.certificate.event.CertificateIssuedEvent;
@@ -31,7 +36,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
@@ -45,6 +49,9 @@ public class cohortService {
     private final EnrollmentRepository enrollmentRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final CertificateRepository certificateRepository;
+    private final AssignmentRepository assignmentRepository;
+    private final SubmissionRepository submissionRepository;
+    private final GradeCalculator gradeCalculator;
 
     @Transactional
     public CohortResponse openCohort(CohortRequest request) {
@@ -210,17 +217,24 @@ public class cohortService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Cohort must be in Progress");
         }
 
+        List<Assignment> assignments = assignmentRepository.findByCohortId(cohort.getId());
         List<Enrollment> enrollments = enrollmentRepository.findByCohortIdAndStatus(cohort.getId(), EnrollmentStatus.ACTIVE);
-        for (int i = 0; i < enrollments.size(); i++) {
-            BigDecimal finalGrade = enrollmentRepository.computeFinalGrade(enrollments.get(i).getId())
-                    .setScale(2, RoundingMode.HALF_UP);
 
-            enrollments.get(i).setFinalGrade(finalGrade);
-            if (enrollments.get(i).getFinalGrade().compareTo(BigDecimal.valueOf(60)) >= 0) {
-                enrollments.get(i).setStatus(EnrollmentStatus.PASSED);
+        for (Enrollment enrollment : enrollments) {
+            List<Submission> submissions = submissionRepository.findByStudentIdAndAssignmentCohortIdAndStatus(
+                    enrollment.getStudent().getId(),
+                    cohort.getId(),
+                    SubmissionStatus.GRADED
+            );
+
+            BigDecimal finalGrade = gradeCalculator.calculateFinalGrade(assignments, submissions);
+            enrollment.setFinalGrade(finalGrade);
+
+            if (finalGrade.compareTo(BigDecimal.valueOf(60)) >= 0) {
+                enrollment.setStatus(EnrollmentStatus.PASSED);
                 Certificate certificate = Certificate.builder()
-                        .enrollment(enrollments.get(i))
-                        .finalGrade(enrollments.get(i).getFinalGrade())
+                        .enrollment(enrollment)
+                        .finalGrade(finalGrade)
                         .issuedAt(LocalDateTime.now())
                         .build();
                 Certificate savedCertificate = certificateRepository.save(certificate);
@@ -228,15 +242,16 @@ public class cohortService {
                 eventPublisher.publishEvent(new CertificateIssuedEvent(
                         savedCertificate.getId(),
                         savedCertificate.getVerificationCode(),
-                        enrollments.get(i).getStudent().getId(),
-                        enrollments.get(i).getStudent().getEmail(),
+                        enrollment.getStudent().getId(),
+                        enrollment.getStudent().getEmail(),
                         cohort.getId(),
                         savedCertificate.getFinalGrade()
                 ));
             } else {
-                enrollments.get(i).setStatus(EnrollmentStatus.FAILED);
+                enrollment.setStatus(EnrollmentStatus.FAILED);
             }
         }
+
         enrollmentRepository.saveAll(enrollments);
         cohort.setStatus(CohortStatus.COMPLETED);
         Cohort saved = cohortRepository.save(cohort);
@@ -265,12 +280,17 @@ public class cohortService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not allowed");
         }
 
-        for (int i = 0; i < enrollments.size(); i++) {
-            BigDecimal computed = enrollmentRepository.computeFinalGrade(enrollments.get(i).getId());
-            BigDecimal finalGrade = (computed != null ? computed : BigDecimal.ZERO)
-                    .setScale(2, RoundingMode.HALF_UP);
+        List<Assignment> assignments = assignmentRepository.findByCohortId(cohortId);
 
-            enrollments.get(i).setFinalGrade(finalGrade);
+        for (Enrollment enrollment : enrollments) {
+            List<Submission> submissions = submissionRepository.findByStudentIdAndAssignmentCohortIdAndStatus(
+                    enrollment.getStudent().getId(),
+                    cohortId,
+                    SubmissionStatus.GRADED
+            );
+
+            BigDecimal finalGrade = gradeCalculator.calculateFinalGrade(assignments, submissions);
+            enrollment.setFinalGrade(finalGrade);
         }
 
         Comparator<Enrollment> comparator = Comparator
@@ -279,12 +299,10 @@ public class cohortService {
                         Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
                 );
 
-        List<LeaderboardEntryResponse> leaderboard = enrollments.stream()
+        return enrollments.stream()
                 .sorted(comparator)
                 .limit(10)
                 .map(LeaderboardEntryResponse::from)
                 .toList();
-
-        return leaderboard;
     }
 }
