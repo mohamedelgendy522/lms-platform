@@ -1,5 +1,6 @@
 package com.example.lmsservice.auth.dto;
 
+import com.example.lmsservice.common.annotations.EgyptianMobile;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -20,5 +21,6 @@ public record RegisterRequest(
         String password,
 
         @NotBlank(message = "Phone is required")
+        @EgyptianMobile
         String phone
 ) {}

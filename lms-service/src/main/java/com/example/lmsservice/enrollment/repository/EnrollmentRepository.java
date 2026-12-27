@@ -56,4 +56,6 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
     WHERE e.id = :enrollmentId
 """)
     BigDecimal computeFinalGrade(@Param("enrollmentId") Long enrollmentId);
+
+    boolean existsByStudentIdAndCohortIdAndStatus(Long studentId, Long cohortId, EnrollmentStatus status);
 }
