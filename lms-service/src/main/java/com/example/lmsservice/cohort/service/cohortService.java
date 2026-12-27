@@ -3,6 +3,7 @@ package com.example.lmsservice.cohort.service;
 import com.example.lmsservice.certificate.dto.CertificateResponse;
 import com.example.lmsservice.certificate.entity.Certificate;
 import com.example.lmsservice.certificate.event.CertificateIssuedEvent;
+import com.example.lmsservice.certificate.repository.CertificateRepository;
 import com.example.lmsservice.cohort.dto.CohortRequest;
 import com.example.lmsservice.cohort.dto.CohortResponse;
 import com.example.lmsservice.cohort.dto.EnrollmentConfirmedEvent;
@@ -20,16 +21,14 @@ import com.example.lmsservice.enrollment.repository.EnrollmentRepository;
 import com.example.lmsservice.user.entity.Role;
 import com.example.lmsservice.user.entity.User;
 import com.example.lmsservice.user.repository.UserRepository;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import com.example.lmsservice.certificate.repository.CertificateRepository;
-
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -110,9 +109,8 @@ public class cohortService {
                     EnrollmentStatus.PASSED
             );
             if (!passed) {
-                throw new BusinessException(
+                throw new ResponseStatusException(
                         HttpStatus.UNPROCESSABLE_ENTITY,
-                        "PREREQUISITE_NOT_MET",
                         "Student has not passed the prerequisite course"
                 );
             }
@@ -124,9 +122,8 @@ public class cohortService {
         );
 
         if (activeEnrollments >= cohort.getCapacity()) {
-            throw new BusinessException(
+            throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "COHORT_FULL",
                     "Cohort has reached its maximum capacity"
             );
         }
@@ -146,6 +143,7 @@ public class cohortService {
 
         return EnrollmentResponse.from(savedEnrollment);
     }
+
     @Transactional
     public EnrollmentResponse withdraw(String username, Long id) {
         Enrollment enrollment = enrollmentRepository.findById(id)
@@ -202,6 +200,7 @@ public class cohortService {
         return enrollmentRepository.findByCohortId(cohortId, pageable)
                 .map(EnrollmentResponse::from);
     }
+
     @Transactional
     public CohortResponse closeCohort(Long id) {
         Cohort cohort = cohortRepository.findById(id)
@@ -212,12 +211,12 @@ public class cohortService {
         }
 
         List<Enrollment> enrollments = enrollmentRepository.findByCohortIdAndStatus(cohort.getId(), EnrollmentStatus.ACTIVE);
-        for (int i = 0 ; i < enrollments.size() ; i++) {
+        for (int i = 0; i < enrollments.size(); i++) {
             BigDecimal finalGrade = enrollmentRepository.computeFinalGrade(enrollments.get(i).getId())
                     .setScale(2, RoundingMode.HALF_UP);
 
             enrollments.get(i).setFinalGrade(finalGrade);
-            if(enrollments.get(i).getFinalGrade().compareTo(BigDecimal.valueOf(60)) >= 0) {
+            if (enrollments.get(i).getFinalGrade().compareTo(BigDecimal.valueOf(60)) >= 0) {
                 enrollments.get(i).setStatus(EnrollmentStatus.PASSED);
                 Certificate certificate = Certificate.builder()
                         .enrollment(enrollments.get(i))
@@ -234,8 +233,7 @@ public class cohortService {
                         cohort.getId(),
                         savedCertificate.getFinalGrade()
                 ));
-            }
-            else{
+            } else {
                 enrollments.get(i).setStatus(EnrollmentStatus.FAILED);
             }
         }
@@ -251,10 +249,10 @@ public class cohortService {
 
         return CertificateResponse.from(certificate);
     }
-    public List<LeaderboardEntryResponse> getLeaderboard(String username,Long cohortId) {
+
+    public List<LeaderboardEntryResponse> getLeaderboard(String username, Long cohortId) {
         List<Enrollment> enrollments = enrollmentRepository.findByCohortId(cohortId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cohort not found"));
-
 
         User user = userRepository.findByEmail(username)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
